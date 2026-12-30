@@ -1,12 +1,19 @@
 # API Reliability Demo
 
-**Start with the visual docs instead of boring plain text:** [Benchmark report](https://m6min.github.io/api-reliability-demo/) · [What I put into practice](https://m6min.github.io/api-reliability-demo/implementation.html)
+[![Tests](https://github.com/m6min/api-reliability-demo/actions/workflows/tests.yml/badge.svg)](https://github.com/m6min/api-reliability-demo/actions/workflows/tests.yml)
+
+Start with the visual docs instead of boring plain text:
+
+[![Benchmark Report](https://img.shields.io/badge/Benchmark_Report-0F766E?style=for-the-badge)](https://m6min.github.io/api-reliability-demo/) [![What I Put Into Practice](https://img.shields.io/badge/What_I_Put_Into_Practice-4F46E5?style=for-the-badge)](https://m6min.github.io/api-reliability-demo/implementation.html)
+
+**Jump to:** [API overview](#api-overview) · [Measured result](#a-result-i-measured) · [Run locally](#run-locally) · [Tests](#develop-and-run-tests-with-uv) · [Current limits](#current-limits)
 
 I built this project to put things I had learned in theory into practice: caching, rate limiting, authentication, and handling failures. I kept the API simple on purpose. Products gave me something familiar to read and update while I focused on how the backend behaves.
 
 My main goal was to learn how load-testing tools work: how Locust generates requests, how user count and pacing affect the load, and how to read response times, percentiles, throughput, and failures. Comparing cache ON and OFF gave me a practical experiment to learn from.
 
-**This is a learning and experimentation project.** I built it to try backend concepts and understand measurements on my own laptop. I did not design or validate it as a production service, and the results are not a promise about how it would perform with real users or on a different server.
+> [!NOTE]
+> **This is a learning and experimentation project.** I built it to try backend concepts and understand measurements on my own laptop. I did not design or validate it as a production service, and the results are not a promise about how it would perform with real users or on a different server.
 
 The report uses saved measurements. It does not send traffic to a live API. The backend is intended to run locally; the same docs can also be [served locally](#view-the-docs-locally).
 
@@ -42,6 +49,19 @@ Client → FastAPI router → Service → Repository → PostgreSQL
               └── Redis rate-limit counter
 ```
 
+## API overview
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/products/` | Public | Cached in Redis (60s TTL); rate-limited (10/60s per IP, fail-open) |
+| `GET` | `/api/products/{product_id}` | Public | Reads a single product from PostgreSQL |
+| `POST` | `/api/products/` | Admin | Creates a product and invalidates the product-list cache |
+| `PUT` | `/api/products/{product_id}` | Admin | Updates a product and invalidates the product-list cache |
+| `DELETE` | `/api/products/{product_id}` | Admin | Deletes a product and invalidates the product-list cache |
+| `POST` | `/api/auth/register` | Public | Registers a user; rate-limited (5/60s per IP, fail-closed with 503) |
+| `POST` | `/api/auth/login` | Public | Issues a JWT access token; rate-limited (5/60s per IP, fail-closed with 503) |
+| `GET` | `/api/users/me` | Authenticated | Returns the current logged-in user |
+
 ## A result I measured
 
 For the **500-product dataset**, these are the medians of three runs per mode:
@@ -65,7 +85,7 @@ I did not measure SQL query counts or per-container CPU load. The reported P95 i
 
 ## Run locally
 
-It's not hard to test this project yourself as it seems. Follow the steps below.
+It's not as hard to test this project yourself as it seems. Follow the steps below.
 And a note: these instructions set up the local demo for exploring the API and running experiments. The Compose configuration is a development setup, not a production deployment guide.
 
 ### 1. Get the project
@@ -150,7 +170,10 @@ RETURNING id, email, is_admin;
 | Stop the services | `docker compose stop` |
 | Start them again | `docker compose up -d` |
 
-`Ctrl+C` while following logs only stops the log viewer. PostgreSQL data lives in a named volume: ordinary `stop` and `down` preserve it, while **`docker compose down -v` deletes it**. Changing the PostgreSQL password in `.env` does not change an existing database user's password.
+`Ctrl+C` while following logs only stops the log viewer.
+
+> [!WARNING]
+> PostgreSQL data lives in a named volume: ordinary `stop` and `down` preserve it, while **`docker compose down -v` deletes it**. Changing the PostgreSQL password in `.env` does not change an existing database user's password.
 
 ## Develop and run tests with uv
 
@@ -183,7 +206,10 @@ docker compose exec db createdb -U api_user api_reliability_test
 uv run pytest -q
 ```
 
-If the database already exists, skip `createdb`. **Repository tests drop and recreate tables inside `api_reliability_test`; do not store anything you want to keep there.** They do not target the application database. Redis behavior is mocked in the test suite.
+If the database already exists, skip `createdb`.
+
+> [!WARNING]
+> **Repository tests drop and recreate tables inside `api_reliability_test`; do not store anything you want to keep there.** They do not target the application database. Redis behavior is mocked in the test suite.
 
 To run only tests that do not need a running database:
 
@@ -238,3 +264,7 @@ The API has working authentication, permissions, tests, and failure handling, bu
 - The API health check verifies an HTTP response, not ongoing readiness of every dependency.
 
 I kept these limits visible because understanding what the implementation does not guarantee is part of what I wanted to learn.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
